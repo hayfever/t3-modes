@@ -241,6 +241,79 @@ class T3ModesTests(unittest.TestCase):
         cmds_after = [h["command"] for g in claude_after["hooks"]["SessionStart"] for h in g["hooks"]]
         self.assertEqual(["impeccable hook"], cmds_after)
 
+    def test_profiles_and_chat_switching(self):
+        add_mode(str(self.skill_a_dir), enabled=True, priority=10)
+        add_mode(str(self.skill_b_dir), enabled=True, priority=20)
+
+        self.run_cli("profile", "save", "strategy", "alpha", "beta")
+        self.run_cli("profile", "save", "build", "alpha")
+        self.run_cli("profile", "save", "clean", "--empty")
+
+        # Activate build profile via CLI
+        out = self.run_cli("profile", "use", "build")
+        self.assertIn("build", out)
+        reg = load_registry()
+        self.assertEqual("build", reg["activeProfile"])
+        self.assertTrue(reg["modes"]["alpha"]["enabled"])
+        self.assertFalse(reg["modes"]["beta"]["enabled"])
+
+        # Start session in build profile (only alpha injected)
+        start = self.run_cli("hook", "claude-session-start", stdin_payload={"session_id": "p1"})
+        self.assertIn("T3 MODE ACTIVE: alpha", start)
+        self.assertNotIn("T3 MODE ACTIVE: beta", start)
+
+        # Switch to strategy profile via T3-wrapped `/profile strategy` -> delta injects only beta
+        wrapped = (
+            "<t3_code_instructions>meta</t3_code_instructions>\n"
+            "<user_request>\n/profile strategy\n</user_request>"
+        )
+        switched = self.run_cli(
+            "hook",
+            "claude-prompt",
+            stdin_payload={"session_id": "p1", "prompt": wrapped},
+        )
+        self.assertIn("T3 MODE ACTIVE: beta", switched)
+        self.assertNotIn("T3 MODE ACTIVE: alpha", switched)
+        self.assertEqual("strategy", load_registry()["activeProfile"])
+
+        # Switch to clean profile via `/modes use clean` -> turns off both alpha and beta
+        clean_res = self.run_cli(
+            "hook",
+            "claude-prompt",
+            stdin_payload={"session_id": "p1", "prompt": "/modes use clean"},
+        )
+        self.assertIn("T3 MODE OFF: alpha", clean_res)
+        self.assertIn("T3 MODE OFF: beta", clean_res)
+
+    def test_project_t3_modes_json_override(self):
+        add_mode(str(self.skill_a_dir), enabled=True, priority=10)
+        add_mode(str(self.skill_b_dir), enabled=True, priority=20)
+        self.run_cli("profile", "save", "build", "alpha")
+
+        repo = self.tmp_path / "sample-repo"
+        sub = repo / "src" / "nested"
+        sub.mkdir(parents=True)
+        (repo / ".git").mkdir()
+
+        # Write project override pinning profile=build (alpha ON, beta OFF)
+        self.run_cli("init", "--dir", str(repo), "--profile", "build")
+        self.assertTrue((repo / ".t3-modes.json").is_file())
+
+        # Hook running from nested subdir sees project override: alpha ON, beta OFF
+        out = self.run_cli(
+            "hook",
+            "agy-session-start",
+            stdin_payload={"conversationId": "proj1", "cwd": str(sub)},
+        )
+        msg = json.loads(out)["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("T3 MODE ACTIVE: alpha", msg)
+        self.assertNotIn("T3 MODE ACTIVE: beta", msg)
+
+        # Global registry remained untouched (both still globally ON)
+        reg = load_registry()
+        self.assertTrue(reg["modes"]["alpha"]["enabled"])
+        self.assertTrue(reg["modes"]["beta"]["enabled"])
+
 
 if __name__ == "__main__":
     unittest.main()

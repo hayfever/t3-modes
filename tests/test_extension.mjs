@@ -118,6 +118,57 @@ try {
   assert.equal(JSON.parse(readFileSync(registryPath, "utf8")).modes.beta.enabled, true);
   assert.equal(statuses.at(-1)[1], undefined);
 
+  // Profiles + project .t3-modes.json override
+  const reg2 = JSON.parse(readFileSync(registryPath, "utf8"));
+  reg2.profiles = { build: ["alpha"], strategy: ["alpha", "beta"] };
+  writeFileSync(registryPath, JSON.stringify(reg2));
+
+  const switchProf = await handlers.get("before_agent_start")(
+    {
+      prompt:
+        "<t3_code_instructions>meta</t3_code_instructions>\n<user_request>\n/profile build\n</user_request>",
+    },
+    ctx,
+  );
+  assert.ok(switchProf.message.content.includes("Activated") || switchProf.message.content.includes("activated profile `build`"));
+  assert.equal(JSON.parse(readFileSync(registryPath, "utf8")).activeProfile, "build");
+  assert.ok(statuses.at(-1)[1].includes("MODES[build]: alpha"));
+
+  // Project override in nested subdir overrides global profile
+  const projRoot = join(tmp, "proj");
+  const projNested = join(projRoot, "packages", "app");
+  mkdirSync(projNested, { recursive: true });
+  mkdirSync(join(projRoot, ".git"), { recursive: true });
+  writeFileSync(
+    join(projRoot, ".t3-modes.json"),
+    JSON.stringify({ disable: ["alpha"], enable: ["beta"] }),
+  );
+  const projSent = [];
+  const projCtx = {
+    ...ctx,
+    cwd: projNested,
+    sessionManager: {
+      buildSessionContext() {
+        return {
+          messages: projSent.map((m) => ({ role: "custom", customType: m.customType })),
+        };
+      },
+    },
+  };
+  const projPi = {
+    on(name, fn) {
+      handlers.set(`proj:${name}`, fn);
+    },
+    registerCommand() {},
+    sendMessage(msg) {
+      projSent.push(msg);
+    },
+  };
+  ext(projPi);
+  await handlers.get("proj:session_start")({}, projCtx);
+  assert.equal(projSent.length, 1);
+  assert.equal(projSent[0].customType, "t3-mode-rules:beta");
+
   console.log("t3-modes extension tests passed");
 } finally {
   rmSync(tmp, { recursive: true, force: true });

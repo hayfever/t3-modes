@@ -49,6 +49,39 @@ t3-modes remove think-big
 t3-modes doctor
 ```
 
+## Named profiles
+
+Save and switch mode stacks in one command:
+
+```bash
+t3-modes profile save strategy succinct think-big
+t3-modes profile save build succinct
+t3-modes profile save clean --empty
+t3-modes profile list
+t3-modes profile use build
+```
+
+## Per-project overrides (`.t3-modes.json`)
+
+Place a `.t3-modes.json` at a repository root to override global modes only inside that project (resolved upward from `cwd` to `.git`):
+
+```bash
+t3-modes init --profile build
+t3-modes init --disable think-big
+```
+
+Example `.t3-modes.json`:
+
+```json
+{
+  "profile": "build",
+  "enable": ["think-big"],
+  "disable": ["succinct"]
+}
+```
+
+Precedence (highest first): session pause/enable, project `.t3-modes.json`, global registry/profile.
+
 ## Toggle from any chat
 
 In any T3 Code thread (any model, any provider):
@@ -57,6 +90,8 @@ In any T3 Code thread (any model, any provider):
 /modes status
 /modes on all
 /modes off think-big
+/profile build
+/modes profile list
 /think-big off
 $succinct on
 pause think-big
