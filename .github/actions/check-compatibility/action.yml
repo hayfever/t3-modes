@@ -1,0 +1,173 @@
+name: Check t3-modes compatibility
+description: Evaluate a skill against a baseline with t3-modes and enforce a minimum compatibility score.
+
+inputs:
+  skill-path:
+    description: Path to the skill directory or SKILL.md file to evaluate.
+    required: false
+    default: SKILL.md
+  against:
+    description: Baseline skill source (local path, owner/repo, or git URL).
+    required: false
+    default: hayfever/succinct
+  runner:
+    description: Evaluation runner (mock, omp, claude, codex, or pi).
+    required: false
+    default: mock
+  min-score:
+    description: Minimum compatibility score between 0 and 1.
+    required: false
+    default: "0.8"
+
+outputs:
+  score:
+    description: Compatibility score from 0 to 1.
+    value: ${{ steps.evaluate.outputs.score }}
+  badge-url:
+    description: shields.io badge URL for the compatibility score.
+    value: ${{ steps.evaluate.outputs.badge-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Expose t3-modes CLI
+      shell: bash
+      run: |
+        set -euo pipefail
+        PY="$(command -v python3 || command -v python || true)"
+        if [ -z "$PY" ]; then
+          echo "check-compatibility: python3 or python is required on PATH." >&2
+          exit 1
+        fi
+        cli="$GITHUB_ACTION_PATH/../../../bin/t3-modes"
+        shim_dir="$RUNNER_TEMP/t3-modes-bin"
+        mkdir -p "$shim_dir"
+        printf '#!/usr/bin/env bash\nexec "%s" "%s" "$@"\n' "$PY" "$cli" > "$shim_dir/t3-modes"
+        chmod +x "$shim_dir/t3-modes"
+        echo "$shim_dir" >> "$GITHUB_PATH"
+
+    - name: Register skill and baseline
+      shell: bash
+      env:
+        SKILL_PATH: ${{ inputs.skill-path }}
+        AGAINST: ${{ inputs.against }}
+      run: |
+        set -euo pipefail
+        t3_home="$(mktemp -d)"
+        export T3_MODES_HOME="$t3_home"
+        echo "T3_MODES_HOME=$t3_home" >> "$GITHUB_ENV"
+        t3-modes add "$AGAINST"
+        t3-modes add "$SKILL_PATH"
+        if command -v python3 >/dev/null 2>&1; then PYTHON=python3; else PYTHON=python; fi
+        "$PYTHON" - "$T3_MODES_HOME/registry.json" "$GITHUB_ENV" <<'PY'
+        import json
+        import sys
+
+        registry_path, github_env = sys.argv[1:3]
+        with open(registry_path, encoding="utf-8") as handle:
+            registry = json.load(handle)
+        modes = list(registry.get("modes", {}).keys())
+        if not modes:
+            print("check-compatibility: no modes registered.", file=sys.stderr)
+            sys.exit(1)
+        if len(modes) == 1:
+            baseline_name = modes[0]
+            candidate_name = modes[0]
+        else:
+            baseline_name, candidate_name = modes[0], modes[1]
+        with open(github_env, "a", encoding="utf-8") as handle:
+            handle.write(f"BASELINE_NAME={baseline_name}\n")
+            handle.write(f"CANDIDATE_NAME={candidate_name}\n")
+        PY
+
+    - name: Evaluate compatibility
+      id: evaluate
+      shell: bash
+      env:
+        RUNNER: ${{ inputs.runner }}
+        MIN_SCORE: ${{ inputs.min-score }}
+      run: |
+        set -euo pipefail
+        out_file="$(mktemp)"
+        if [ "$CANDIDATE_NAME" = "$BASELINE_NAME" ]; then
+          eval_args=("$CANDIDATE_NAME" --runner "$RUNNER" --json)
+        else
+          eval_args=("$CANDIDATE_NAME" "$BASELINE_NAME" --against "$BASELINE_NAME" --runner "$RUNNER" --json)
+        fi
+        if ! t3-modes eval "${eval_args[@]}" > "$out_file" 2>&1; then
+          cat "$out_file"
+          exit 1
+        fi
+        cat "$out_file"
+        if command -v python3 >/dev/null 2>&1; then PYTHON=python3; else PYTHON=python; fi
+        "$PYTHON" - "$out_file" "$MIN_SCORE" "$GITHUB_OUTPUT" <<'PY'
+        import json
+        import re
+        import sys
+        from urllib.parse import quote
+
+        out_path, raw_min, github_output = sys.argv[1:4]
+        text = open(out_path, encoding="utf-8").read()
+        score = None
+        badge_url = None
+
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            payload = None
+        if isinstance(payload, dict):
+            raw_score = payload.get("compatibilityScore")
+            if isinstance(raw_score, (int, float)):
+                score = float(raw_score)
+            badge = payload.get("badge")
+            if isinstance(badge, dict) and isinstance(badge.get("shieldsUrl"), str):
+                badge_url = badge["shieldsUrl"]
+        if score is None:
+            match = re.search(
+                r"Compatibility score:\s*([0-9]+(?:\.[0-9]+)?)\s*%",
+                text,
+                re.IGNORECASE,
+            )
+            if match:
+                score = float(match.group(1)) / 100.0
+        if score is None:
+            match = re.search(r'"compatibilityScore"\s*:\s*([0-9]+(?:\.[0-9]+)?)', text)
+            if match:
+                score = float(match.group(1))
+        if score is None:
+            print("Could not find a compatibility score in t3-modes eval output.", file=sys.stderr)
+            sys.exit(1)
+
+        score = max(0.0, min(1.0, score))
+        min_score = float(raw_min)
+        if badge_url is None:
+            def seg(value: str) -> str:
+                escaped = value.replace("-", "--").replace("_", "__").replace(" ", "_")
+                return quote(escaped, safe="")
+
+            percent = int(round(score * 100))
+            if percent >= 90:
+                color = "brightgreen"
+            elif percent >= 75:
+                color = "yellow"
+            elif percent >= 50:
+                color = "orange"
+            else:
+                color = "red"
+            badge_url = (
+                "https://img.shields.io/badge/"
+                f"{seg('t3-modes compatibility')}-{seg(f'{percent}%')}-{color}"
+            )
+
+        score_text = f"{score:.4f}".rstrip("0").rstrip(".") or "0"
+        with open(github_output, "a", encoding="utf-8") as handle:
+            handle.write(f"score={score_text}\n")
+            handle.write(f"badge-url={badge_url}\n")
+
+        if score + 1e-9 < min_score:
+            print(
+                f"Compatibility score {score_text} is below min-score {min_score}.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        PY
