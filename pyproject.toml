@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "t3-modes"
 version = "0.1.0"
-description = "Composable persistent runtime modes for T3 Code and standalone coding agents."
+description = "Composable, persistent runtime modes for Claude Code, Codex, Antigravity, OMP, and Pi (standalone or inside T3 Code)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
     { name = "Hayden Luckenbach" },
 ]
-keywords = ["t3-code", "skills", "modes", "agents", "coding-agents"]
+keywords = ["t3-code", "claude-code", "codex", "antigravity", "mcp", "skills", "modes", "agents", "coding-agents"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",

@@ -18,14 +18,19 @@ Static config syncers write files to disk. They do not track live ON/OFF state a
 Install with `uv`:
 
 ```bash
-uv tool install git+https://github.com/hayfever/t3-modes
+uv tool install t3-modes
 t3-modes install
 ```
 
-Install with `pipx`:
+Install with `pipx` or `pip`:
 
 ```bash
-pipx install git+https://github.com/hayfever/t3-modes
+pipx install t3-modes
+t3-modes install
+```
+
+```bash
+pip install t3-modes
 t3-modes install
 ```
 
