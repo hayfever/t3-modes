@@ -84,3 +84,33 @@ jobs:
 
       - name: Run extension tests
         run: node --experimental-strip-types tests/test_extension.mjs
+
+  compatibility:
+    name: Cross-mode compatibility (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [first-principles, deep-build, adversarial-review]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check bundled mode against hayfever/succinct
+        id: compat
+        uses: ./.github/actions/check-compatibility
+        with:
+          skill-path: modes/${{ matrix.mode }}/SKILL.md
+          against: hayfever/succinct
+          runner: mock
+          min-score: "0.8"
+
+      - name: Report score
+        run: |
+          echo "Compatibility score (${{ matrix.mode }}): ${{ steps.compat.outputs.score }}"
+          echo "Badge URL: ${{ steps.compat.outputs.badge-url }}"
