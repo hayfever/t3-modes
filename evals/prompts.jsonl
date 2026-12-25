@@ -1,0 +1,10 @@
+{"id": "coding-merge-sorted", "category": "coding", "prompt": "Write a Python function that merges two sorted lists into one sorted list. Handle duplicates and empty lists."}
+{"id": "coding-review-ratio", "category": "coding", "prompt": "Review this Python function for bugs and edge cases:\n\ndef ratio(a, b):\n    return a / b"}
+{"id": "architecture-cache-cli", "category": "architecture", "prompt": "Design a simple caching layer for a CLI tool that fetches GitHub issue data. Name the modules and the data flow."}
+{"id": "architecture-webhook-receiver", "category": "architecture", "prompt": "Design a small payment webhook receiver that must not lose events. Describe the storage and retry flow."}
+{"id": "debugging-cron-hang", "category": "debugging", "prompt": "A Python subprocess call works in a terminal but hangs under cron. Explain how to find the cause."}
+{"id": "writing-plain-rewrite", "category": "writing", "prompt": "Rewrite this sentence in plain English: 'Prior to the commencement of the procedure, verify the configuration.'"}
+{"id": "strategy-first-30-days", "category": "strategy", "prompt": "We have 120 users and no revenue. Tell me what to focus on in the next 30 days."}
+{"id": "trivial-http-404", "category": "lookup", "prompt": "What does HTTP status code 404 mean?", "trivial": true}
+{"id": "trivial-curl-redirect", "category": "lookup", "prompt": "What flag makes curl follow redirects?", "trivial": true}
+{"id": "contract-json-python", "category": "contract", "prompt": "Return only a JSON object with keys \"language\" and \"version\" for Python 3.12. Do not include surrounding prose.", "contract": "strict"}
