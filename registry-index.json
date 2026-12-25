@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "modes": [
+    {
+      "name": "succinct",
+      "description": "Strip machine-made prose patterns and write plain, direct answers for any task.",
+      "source": "hayfever/succinct",
+      "priority": 10,
+      "stopPhrases": [
+        "stop succinct mode",
+        "normal mode"
+      ],
+      "tags": [
+        "style",
+        "writing",
+        "concise",
+        "communication"
+      ]
+    },
+    {
+      "name": "first-principles",
+      "description": "Question assumptions, trace causes to their root, and choose the simplest correct mechanism before implementation.",
+      "source": "modes/first-principles",
+      "priority": 20,
+      "stopPhrases": [
+        "pause first-principles",
+        "stop first-principles"
+      ],
+      "tags": [
+        "architecture",
+        "design",
+        "reasoning",
+        "planning"
+      ]
+    },
+    {
+      "name": "deep-build",
+      "description": "Build modular systems with root-cause fixes, concise diffs, and proof before claiming completion.",
+      "source": "modes/deep-build",
+      "priority": 30,
+      "stopPhrases": [
+        "pause deep-build",
+        "stop deep-build"
+      ],
+      "tags": [
+        "implementation",
+        "engineering",
+        "testing",
+        "modularity"
+      ]
+    },
+    {
+      "name": "adversarial-review",
+      "description": "Audit code and plans for failure modes, edge cases, and unsafe assumptions before completion.",
+      "source": "modes/adversarial-review",
+      "priority": 40,
+      "stopPhrases": [
+        "pause adversarial-review",
+        "stop adversarial-review"
+      ],
+      "tags": [
+        "review",
+        "security",
+        "edge-cases",
+        "quality"
+      ]
+    }
+  ],
+  "packs": {
+    "build": [
+      "succinct",
+      "deep-build"
+    ],
+    "review": [
+      "succinct",
+      "adversarial-review"
+    ],
+    "architect": [
+      "succinct",
+      "first-principles"
+    ],
+    "minimal": [
+      "succinct"
+    ],
+    "strict-eng": [
+      "succinct",
+      "deep-build",
+      "adversarial-review"
+    ]
+  }
+}
