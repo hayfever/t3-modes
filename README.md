@@ -1,17 +1,17 @@
 # t3-modes
 
-Composable, persistent runtime modes for [T3 Code](https://github.com/pingdotgg/t3code) and standalone coding agents.
+Composable, persistent runtime modes for coding agents: Claude Code, Codex, Antigravity, OMP, and Pi (standalone or inside [T3 Code](https://github.com/pingdotgg/t3code)).
 
-Turn any `SKILL.md` (local path, GitHub `owner/repo`, or git URL) into an always-on, globally toggleable mode across Claude Code, Codex, Antigravity, OMP, and Pi with one shared hook process and one registry.
+Turn any `SKILL.md` (local path, GitHub `owner/repo`, or git URL) into an always-on, globally toggleable mode across every supported agent with one shared hook process, one registry, and zero forks.
 
 ## Why this exists
 
-Static config syncers write files to disk. They do not track live ON/OFF state across providers. `t3-modes` adds the runtime layer:
+Static config syncers write files to disk. They do not track live ON/OFF state across providers, and multi-agent hosts deliberately isolate provider configs rather than building a native mode layer. `t3-modes` fills the standalone runtime gap:
 
-1. One shared registry at `~/.t3/modes/registry.json` holds every mode and its global state.
+1. One shared registry at `~/.t3/modes/registry.json` holds every mode, profile, and global state across every agent on your machine.
 2. One hook process runs per event for all active modes, so hooks do not multiply per mode.
-3. A toggle from any T3 Code thread or terminal reaches open threads on the next turn without duplicate prompt injection.
-4. Prompt commands unwrap the T3 Code `<t3_code_instructions>...<user_request>...</user_request>` envelope automatically.
+3. A toggle from any agent chat or terminal reaches open sessions on the next turn without duplicate prompt injection.
+4. Prompt commands work natively in standalone CLIs and unwrap T3 Code's `<t3_code_instructions>...<user_request>...</user_request>` envelope automatically.
 
 ## Install
 
@@ -169,7 +169,7 @@ Available tools: `modes_status`, `modes_toggle`, `modes_profile_list`, `modes_pr
 
 ## Toggle from any chat
 
-In any T3 Code thread:
+In any supported agent session (standalone or inside T3 Code):
 
 ```text
 /modes status
@@ -180,10 +180,6 @@ In any T3 Code thread:
 $succinct on
 pause succinct
 ```
-
-## Upstream T3 Code RFC
-
-`docs/rfc-t3code-native-modes.md` proposes a native mode HUD and toggle bar for T3 Code. The RFC covers the registry schema, precedence rules, provider bridge contract, and a small implementation footprint that reads the same registry and `.t3-modes.json` files.
 
 ## Test
 
