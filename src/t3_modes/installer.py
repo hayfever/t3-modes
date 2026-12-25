@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,25 @@ LEGACY_MARKERS = (
 
 def repo_root() -> Path:
     return Path(__file__).resolve().parent.parent.parent
+
+
+def asset_root() -> Path:
+    root = repo_root()
+    if (root / "registry-index.json").is_file():
+        return root
+    installed = Path(sys.prefix) / "share" / "t3-modes"
+    if (installed / "registry-index.json").is_file():
+        return installed
+    return root
+
+
+def resolve_cli_bin(root: Path | None = None) -> Path:
+    base = root or repo_root()
+    bundled = base / "bin" / "t3-modes"
+    if bundled.exists():
+        return bundled
+    found = shutil.which("t3-modes")
+    return Path(found) if found else bundled
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -138,16 +159,25 @@ def install_providers(
 ) -> dict[str, Any]:
     home_dir = home or Path.home()
     root = repo_root()
-    cli_bin = root / "bin" / "t3-modes"
-    ext_src = root / "extensions" / "t3-modes.ts"
+    assets = asset_root()
+    cli_bin = resolve_cli_bin(root)
+    ext_src = assets / "extensions" / "t3-modes.ts"
+    ps1_hook = assets / "hooks" / "t3-modes.ps1"
 
     # Symlink CLI into ~/.local/bin/t3-modes
     local_bin = home_dir / ".local" / "bin"
     local_bin.mkdir(parents=True, exist_ok=True)
     cli_link = local_bin / "t3-modes"
-    if cli_link.is_symlink() or cli_link.exists():
-        cli_link.unlink()
-    cli_link.symlink_to(cli_bin)
+    same_target = False
+    if cli_link.exists():
+        try:
+            same_target = cli_link.resolve() == cli_bin.resolve()
+        except OSError:
+            same_target = False
+    if not same_target:
+        if cli_link.is_symlink() or cli_link.exists():
+            cli_link.unlink()
+        cli_link.symlink_to(cli_bin)
 
     cli_cmd = str(cli_link)
 
@@ -197,6 +227,10 @@ def install_providers(
                 {
                     "type": "command",
                     "command": f"[ ! -x '{cli_cmd}' ] || '{cli_cmd}' hook codex-session-start",
+                    "commandWindows": (
+                        "powershell.exe -NoLogo -NoProfile -NonInteractive "
+                        f'-ExecutionPolicy Bypass -File "{ps1_hook}" -Event codex-session-start'
+                    ),
                     "timeout": 10,
                     "statusMessage": "Loading active t3-modes",
                 }
@@ -211,6 +245,10 @@ def install_providers(
                 {
                     "type": "command",
                     "command": f"[ ! -x '{cli_cmd}' ] || '{cli_cmd}' hook codex-prompt",
+                    "commandWindows": (
+                        "powershell.exe -NoLogo -NoProfile -NonInteractive "
+                        f'-ExecutionPolicy Bypass -File "{ps1_hook}" -Event codex-prompt'
+                    ),
                     "timeout": 10,
                 }
             ],
@@ -364,5 +402,38 @@ def run_doctor(*, home: Path | None = None) -> tuple[bool, list[str]]:
         except json.JSONDecodeError as exc:
             ok = False
             report.append(f"  ERR Antigravity hooks: invalid JSON ({exc})")
+
+    from .catalog import catalog_path
+
+    catalog_file = catalog_path()
+    if catalog_file.is_file():
+        try:
+            catalog_data = json.loads(catalog_file.read_text(encoding="utf-8"))
+            raw_modes = catalog_data.get("modes", []) if isinstance(catalog_data, dict) else []
+            count = len(raw_modes) if isinstance(raw_modes, list) else 0
+            report.append(f"  OK  catalog: {count} mode(s) ({catalog_file})")
+        except (OSError, json.JSONDecodeError) as exc:
+            ok = False
+            report.append(f"  ERR catalog: invalid JSON ({exc})")
+
+    evals_latest = modes_home() / "evals" / "latest.json"
+    if evals_latest.is_file():
+        try:
+            eval_data = json.loads(evals_latest.read_text(encoding="utf-8"))
+            raw_score = (
+                eval_data.get("compatibilityScore") if isinstance(eval_data, dict) else None
+            )
+            if isinstance(raw_score, (int, float)):
+                report.append(
+                    f"  OK  latest eval: {float(raw_score) * 100:.1f}% ({evals_latest})"
+                )
+            else:
+                ok = False
+                report.append(
+                    f"  ERR latest eval: missing compatibilityScore ({evals_latest})"
+                )
+        except (OSError, json.JSONDecodeError) as exc:
+            ok = False
+            report.append(f"  ERR latest eval: invalid JSON ({exc})")
 
     return ok, report

@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from . import __version__
+from .catalog import install_pack, search_catalog, update_modes
+from .evals import (
+    RunnerError,
+    format_compatibility_badge,
+    format_eval_report,
+    run_eval,
+)
 from .hook import run_hook
 from .installer import (
     install_providers,
@@ -16,6 +25,7 @@ from .installer import (
     sync_skill_symlinks,
     uninstall_providers,
 )
+from .mcp_server import run_mcp_server
 from .registry import (
     add_mode,
     delete_profile,
@@ -29,6 +39,53 @@ from .registry import (
     use_profile,
     write_project_config,
 )
+
+
+def _catalog_packs(packs: Any) -> list[tuple[str, list[str]]]:
+    rows: list[tuple[str, list[str]]] = []
+    if isinstance(packs, dict):
+        for name, value in packs.items():
+            if isinstance(value, list):
+                modes = [str(item) for item in value]
+            elif isinstance(value, dict):
+                raw_modes = value.get("modes", [])
+                modes = [str(item) for item in raw_modes] if isinstance(raw_modes, list) else []
+            else:
+                modes = []
+            rows.append((str(name), modes))
+    elif isinstance(packs, list):
+        for entry in packs:
+            if not isinstance(entry, dict) or not entry.get("name"):
+                continue
+            raw_modes = entry.get("modes", [])
+            modes = [str(item) for item in raw_modes] if isinstance(raw_modes, list) else []
+            rows.append((str(entry["name"]), modes))
+    return rows
+
+
+def _format_catalog_search(results: dict[str, Any]) -> str:
+    lines: list[str] = []
+    raw_modes = results.get("modes", [])
+    modes = [m for m in raw_modes if isinstance(m, dict)] if isinstance(raw_modes, list) else []
+    if modes:
+        lines.append("Modes:")
+        for mode in modes:
+            name = str(mode.get("name", "unknown"))
+            description = str(mode.get("description", "")).strip()
+            raw_tags = mode.get("tags", [])
+            tags = [str(tag) for tag in raw_tags] if isinstance(raw_tags, list) else []
+            tag_text = f" [{', '.join(tags)}]" if tags else ""
+            suffix = f": {description}" if description else ""
+            lines.append(f"  {name}{tag_text}{suffix}")
+    packs = _catalog_packs(results.get("packs", {}))
+    if packs:
+        lines.append("Packs:")
+        for name, pack_modes in packs:
+            mode_list = ", ".join(pack_modes) if pack_modes else "(none)"
+            lines.append(f"  {name}: {mode_list}")
+    if not lines:
+        lines.append("No matching modes or packs.")
+    return "\n".join(lines)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -70,7 +127,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_tog.add_argument("name", help="Mode name")
 
     # profile
-    p_prof = sub.add_parser("profile", help="Manage named mode profiles (save, use, list, delete)")
+    p_prof = sub.add_parser(
+        "profile", help="Manage named mode profiles (save, use, list, delete, install)"
+    )
     prof_sub = p_prof.add_subparsers(dest="profile_cmd")
 
     p_psave = prof_sub.add_parser("save", help="Save a named profile (defaults to currently enabled modes)")
@@ -85,6 +144,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_pdel = prof_sub.add_parser("delete", help="Delete a saved profile")
     p_pdel.add_argument("name", help="Profile name")
+
+    p_pinst = prof_sub.add_parser("install", help="Install a profile pack from the curated catalog")
+    p_pinst.add_argument("pack", help="Pack name")
+    p_pinst.add_argument(
+        "--no-activate", action="store_true", help="Install the pack without activating it"
+    )
 
     # init (project override)
     p_init = sub.add_parser("init", help="Create a per-project .t3-modes.json override in cwd")
@@ -102,7 +167,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_inst.add_argument(
         "--replace-legacy",
         action="store_true",
-        help="Remove standalone think-big and succinct T3 hooks to avoid duplicate injection",
+        help="Remove legacy standalone mode hooks to avoid duplicate injection",
     )
     sub.add_parser("uninstall", help="Remove t3-modes wiring from all providers")
     sub.add_parser("doctor", help="Check provider configs, symlinks, and registered modes")
@@ -119,6 +184,46 @@ def build_parser() -> argparse.ArgumentParser:
             "agy-session-start",
             "agy-pre-invocation",
         ),
+    )
+
+    # eval
+    p_eval = sub.add_parser("eval", help="Evaluate mode stacks against prompts and compare a baseline")
+    p_eval.add_argument("targets", nargs="+", help="Mode or profile names to evaluate")
+    p_eval.add_argument(
+        "--against", nargs="+", default=None, help="Baseline mode or profile names"
+    )
+    p_eval.add_argument(
+        "--runner",
+        default="omp",
+        choices=("omp", "claude", "codex", "pi", "mock"),
+        help="Runner used to answer prompts (default: omp)",
+    )
+    p_eval.add_argument("--model", help="Optional model passed to the runner")
+    p_eval.add_argument("--prompts", help="Path to a JSONL prompt dataset")
+    p_eval.add_argument("--limit", type=int, help="Limit the number of prompts")
+    p_eval.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print the full JSON report"
+    )
+    p_eval.add_argument(
+        "--badge", action="store_true", help="Print a Markdown compatibility badge"
+    )
+    p_eval.add_argument(
+        "--no-save", action="store_true", help="Do not write evals/latest.json"
+    )
+
+    # mcp
+    sub.add_parser("mcp", help="Run the stdio MCP server")
+
+    # search
+    p_search = sub.add_parser("search", help="Search the curated mode catalog")
+    p_search.add_argument(
+        "query", nargs="?", default="", help="Filter by name, description, or tag"
+    )
+
+    # update
+    p_update = sub.add_parser("update", help="Update cloned modes and refresh pinned commits")
+    p_update.add_argument(
+        "target", nargs="?", default="all", help="Mode name or `all` (default: all)"
     )
 
     return parser
@@ -261,6 +366,20 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             print(f"Deleted profile {args.name}")
             return 0
+        if pcmd == "install":
+            try:
+                info = install_pack(args.pack, activate=not args.no_activate)
+            except (KeyError, ValueError, FileNotFoundError) as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            modes = ", ".join(info.get("modes", [])) or "(none)"
+            print(f"Installed pack {info['pack']}: {modes}")
+            if info.get("activated"):
+                active = info.get("activeProfile") or info["pack"]
+                print(f"Active profile: {active}")
+            else:
+                print(f"Profile saved: {info['profile']} (not activated)")
+            return 0
 
     if args.command == "init":
         out = write_project_config(
@@ -286,6 +405,60 @@ def main(argv: list[str] | None = None) -> int:
         ok, lines = run_doctor()
         print("\n".join(lines))
         return 0 if ok else 1
+
+    if args.command == "eval":
+        try:
+            report = run_eval(
+                args.targets,
+                against=args.against,
+                runner=args.runner,
+                model=args.model,
+                prompts_path=Path(args.prompts) if args.prompts else None,
+                limit=args.limit,
+                save_latest=not args.no_save,
+            )
+        except (KeyError, ValueError, FileNotFoundError, RunnerError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if args.json_output:
+            payload = {**report, "badge": format_compatibility_badge(report)}
+            print(json.dumps(payload, indent=2))
+            return 0
+        if args.badge:
+            badge = format_compatibility_badge(report)
+            print(f"![t3-modes compatibility]({badge['shieldsUrl']})")
+            return 0
+        print(format_eval_report(report), end="")
+        return 0
+
+    if args.command == "mcp":
+        return run_mcp_server()
+
+    if args.command == "search":
+        try:
+            results = search_catalog(args.query or "")
+        except (KeyError, ValueError, FileNotFoundError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(_format_catalog_search(results))
+        return 0
+
+    if args.command == "update":
+        try:
+            results = update_modes(args.target)
+        except (KeyError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if not results:
+            print("No modes registered.")
+            return 0
+        for item in results:
+            name = str(item.get("name", "unknown"))
+            status = str(item.get("status", "unknown"))
+            commit = item.get("commit")
+            short_sha = str(commit)[:7] if commit else "none"
+            print(f"{name}: {status} ({short_sha})")
+        return 0
 
     parser.print_help()
     return 1
