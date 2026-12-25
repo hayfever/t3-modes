@@ -135,7 +135,9 @@ def sync_skill_symlinks(home: Path | None = None) -> None:
             if link.is_symlink() or not link.exists():
                 if link.is_symlink():
                     link.unlink()
-                link.symlink_to(skill_dir_src)
+                link.symlink_to(
+                    skill_dir_src, target_is_directory=skill_dir_src.is_dir()
+                )
 
 
 def remove_skill_symlinks(name: str, home: Path | None = None) -> None:

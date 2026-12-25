@@ -85,10 +85,20 @@ class MCPServerTests(unittest.TestCase):
         self.fake_home.mkdir()
 
         self._old_env = {
-            key: os.environ.get(key) for key in ("T3_MODES_HOME", "HOME")
+            key: os.environ.get(key)
+            for key in (
+                "T3_MODES_HOME",
+                "HOME",
+                "USERPROFILE",
+                "HOMEDRIVE",
+                "HOMEPATH",
+            )
         }
         os.environ["T3_MODES_HOME"] = str(self.modes_home)
         os.environ["HOME"] = str(self.fake_home)
+        os.environ["USERPROFILE"] = str(self.fake_home)
+        os.environ.pop("HOMEDRIVE", None)
+        os.environ.pop("HOMEPATH", None)
         self.addCleanup(self._restore_env)
 
         self.skill_a_dir = self.tmp_path / "mode-a"
@@ -477,7 +487,10 @@ class MCPServerTests(unittest.TestCase):
             **os.environ,
             "T3_MODES_HOME": str(self.modes_home),
             "HOME": str(self.fake_home),
+            "USERPROFILE": str(self.fake_home),
         }
+        env.pop("HOMEDRIVE", None)
+        env.pop("HOMEPATH", None)
         proc = subprocess.run(
             [
                 sys.executable,

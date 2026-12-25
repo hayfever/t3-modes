@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -420,75 +421,73 @@ class EvalHarnessTests(unittest.TestCase):
                 self.assertEqual(2, info["passed"])
 
     def test_run_prompt_adapter_argv_and_errors(self):
-        bin_dir = self.tmp_path / "bin"
-        bin_dir.mkdir()
-        for name in ("omp", "claude", "pi"):
-            fake = bin_dir / name
-            fake.write_text('#!/bin/sh\nfor arg in "$@"; do printf \'%s\\n\' "$arg"; done\n')
-            fake.chmod(0o755)
+        with mock.patch("t3_modes.evals.shutil.which", return_value="/fake/bin/tool"):
+            with mock.patch("t3_modes.evals.subprocess.run") as run_mock:
+                run_mock.return_value = subprocess.CompletedProcess(
+                    [], 0, stdout="ok\n", stderr=""
+                )
 
-        path = f"{bin_dir}:{os.environ.get('PATH', '')}"
-        with mock.patch.dict(os.environ, {"PATH": path}):
-            output = run_prompt("omp", "hello prompt", model="m1")
-        self.assertEqual(
-            [
-                "--no-session",
-                "--no-tools",
-                "--no-rules",
-                "--no-skills",
-                "--no-extensions",
-                "--no-context-files",
-                "--model",
-                "m1",
-                "-p",
-                "hello prompt",
-            ],
-            output.splitlines(),
-        )
+                output = run_prompt("omp", "hello prompt", model="m1")
+                self.assertEqual("ok", output)
+                self.assertEqual(
+                    [
+                        "omp",
+                        "--no-session",
+                        "--no-tools",
+                        "--no-rules",
+                        "--no-skills",
+                        "--no-extensions",
+                        "--no-context-files",
+                        "--model",
+                        "m1",
+                        "-p",
+                        "hello prompt",
+                    ],
+                    run_mock.call_args.args[0],
+                )
 
-        with mock.patch.dict(os.environ, {"PATH": path}):
-            output = run_prompt("claude", "hi", model="cm")
-        self.assertEqual(
-            [
-                "--no-session-persistence",
-                "--disable-slash-commands",
-                "--setting-sources",
-                "",
-                "--tools",
-                "",
-                "--model",
-                "cm",
-                "-p",
-                "hi",
-            ],
-            output.splitlines(),
-        )
+                run_prompt("claude", "hi", model="cm")
+                self.assertEqual(
+                    [
+                        "claude",
+                        "--no-session-persistence",
+                        "--disable-slash-commands",
+                        "--setting-sources",
+                        "",
+                        "--tools",
+                        "",
+                        "--model",
+                        "cm",
+                        "-p",
+                        "hi",
+                    ],
+                    run_mock.call_args.args[0],
+                )
 
-        with mock.patch.dict(os.environ, {"PATH": path}):
-            output = run_prompt("pi", "hi", model="pm")
-        self.assertEqual(
-            [
-                "--no-session",
-                "--no-tools",
-                "--no-extensions",
-                "--no-skills",
-                "--no-mcp",
-                "--model",
-                "pm",
-                "-p",
-                "hi",
-            ],
-            output.splitlines(),
-        )
+                run_prompt("pi", "hi", model="pm")
+                self.assertEqual(
+                    [
+                        "pi",
+                        "--no-session",
+                        "--no-tools",
+                        "--no-extensions",
+                        "--no-skills",
+                        "--no-mcp",
+                        "--model",
+                        "pm",
+                        "-p",
+                        "hi",
+                    ],
+                    run_mock.call_args.args[0],
+                )
 
-        fake_claude = bin_dir / "claude"
-        fake_claude.write_text('#!/bin/sh\necho "boom" >&2\nexit 3\n')
-        fake_claude.chmod(0o755)
-        with mock.patch.dict(os.environ, {"PATH": path}):
-            with self.assertRaises(RunnerError) as ctx:
-                run_prompt("claude", "hello")
-        self.assertIn("exit", str(ctx.exception))
-        self.assertIn("boom", str(ctx.exception))
+                run_mock.return_value = subprocess.CompletedProcess(
+                    [], 3, stdout="", stderr="boom\n"
+                )
+                with self.assertRaises(RunnerError) as ctx:
+                    run_prompt("claude", "hello")
+                self.assertIn("exit", str(ctx.exception))
+                self.assertIn("boom", str(ctx.exception))
 
         with mock.patch("t3_modes.evals.shutil.which", return_value=None):
             with self.assertRaises(RunnerError) as ctx:
